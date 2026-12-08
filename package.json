@@ -1,0 +1,31 @@
+{
+  "name": "litebrowse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A lightweight web browser for both humans and AI — server-side proxy browsing plus a structured content-extraction API. Designed to run inside a 0.5 vCPU / 1 GB RAM free tier.",
+  "type": "commonjs",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "express": "^4.19.2",
+    "turndown": "^7.2.0"
+  },
+  "keywords": [
+    "browser",
+    "proxy-browser",
+    "reader-mode",
+    "ai",
+    "llm",
+    "markdown",
+    "lightweight",
+    "text-browser"
+  ],
+  "license": "MIT"
+}

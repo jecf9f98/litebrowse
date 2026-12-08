@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LiteBrowse · 轻量浏览器</title>
+<style>
+  :root{
+    --bg:#0f1216; --panel:#161b22; --panel2:#1c232c; --line:#2a3340;
+    --text:#e6edf3; --muted:#8b97a6; --accent:#4f8cff; --accent2:#2ea043;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;display:flex;flex-direction:column}
+  header.bar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .brand{font-weight:700;letter-spacing:.5px;color:#fff;white-space:nowrap;padding:0 4px}
+  .brand span{color:var(--accent)}
+  button.nav{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;width:34px;height:34px;cursor:pointer;font-size:15px;display:flex;align-items:center;justify-content:center}
+  button.nav:hover{border-color:var(--accent)}
+  button.nav:disabled{opacity:.35;cursor:default}
+  form.urlform{flex:1;display:flex;gap:8px;min-width:0}
+  input#url{flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px 12px;font-size:14px;outline:none}
+  input#url:focus{border-color:var(--accent)}
+  button.go{background:var(--accent);border:none;color:#fff;border-radius:8px;padding:0 16px;height:34px;cursor:pointer;font-weight:600}
+  button.go:hover{filter:brightness(1.1)}
+  button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:0 12px;height:34px;cursor:pointer}
+  button.ghost.active{border-color:var(--accent2);color:var(--accent2)}
+  main{flex:1;position:relative;display:flex;min-height:0}
+  iframe#view{flex:1;border:0;background:#fff;width:100%;height:100%}
+  #status{position:absolute;left:0;right:0;bottom:0;background:rgba(15,18,22,.85);color:var(--muted);font-size:12px;padding:3px 10px;border-top:1px solid var(--line);display:none;pointer-events:none}
+  #home{position:absolute;inset:0;overflow:auto;padding:48px 20px;display:flex;flex-direction:column;align-items:center;gap:22px;background:radial-gradient(1200px 500px at 50% -10%,#1b2740 0%,var(--bg) 60%)}
+  #home h1{font-size:34px;margin:0}
+  #home h1 span{color:var(--accent)}
+  #home p.sub{color:var(--muted);margin:0;text-align:center;max-width:640px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;width:100%;max-width:760px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;transition:.15s;text-align:left}
+  .card:hover{border-color:var(--accent);transform:translateY(-1px)}
+  .card b{display:block;margin-bottom:4px}
+  .card small{color:var(--muted)}
+  .tip{color:var(--muted);font-size:12px;max-width:760px;text-align:center}
+  .tip code{background:var(--panel2);padding:2px 6px;border-radius:6px;color:#c9d6e5}
+  #reader{position:absolute;inset:0;overflow:auto;background:#0d1117;padding:0;display:none;z-index:5}
+  #reader .rbar{position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:12px;align-items:center}
+  #reader .rbar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #reader article{max-width:820px;margin:0 auto;padding:26px 22px 120px;color:#d6e2ef;font-size:16px;line-height:1.75}
+  #reader article h1,#reader article h2,#reader article h3{color:#fff;line-height:1.3;margin:1.1em 0 .5em}
+  #reader article a{color:#6ea8ff}
+  #reader article pre{background:#161b22;border:1px solid var(--line);padding:12px;border-radius:10px;overflow:auto}
+  #reader article code{background:#161b22;padding:1px 5px;border-radius:5px;font-size:.92em}
+  #reader article pre code{background:none;padding:0}
+  #reader article img{max-width:100%;border-radius:8px}
+  #reader article blockquote{border-left:3px solid var(--accent);margin:1em 0;padding:.2em 1em;color:#a9b6c5}
+  #reader article ul,#reader article ol{padding-left:1.4em}
+  .badge{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+  @media(max-width:640px){ .brand{display:none} #home h1{font-size:26px} }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">Lite<span>Browse</span></div>
+  <button class="nav" id="back" title="后退">‹</button>
+  <button class="nav" id="fwd" title="前进">›</button>
+  <button class="nav" id="reload" title="刷新">⟳</button>
+  <form class="urlform" id="urlform">
+    <input id="url" type="text" placeholder="输入网址或搜索词，例如 example.com" autocomplete="off" spellcheck="false" />
+    <button class="go" type="submit">前往</button>
+  </form>
+  <button class="ghost" id="readerbtn" title="阅读模式（提取正文）">阅读</button>
+  <button class="ghost" id="homebtn" title="主页">主页</button>
+</header>
+
+<main>
+  <div id="home">
+    <h1>Lite<span>Browse</span></h1>
+    <p class="sub">一个给人和 AI 都能用的轻量浏览器 · 服务端代理渲染，无需本地 Chromium，适配 0.5 vCPU / 1 GB 免费套餐</p>
+    <div class="grid" id="quicklinks"></div>
+    <p class="tip">AI 接口：<code>GET /api/read?url=</code> 返回干净的 Markdown / 正文 / 元数据 / 链接。完整说明见 <code>/api</code>。</p>
+  </div>
+  <iframe id="view" title="browser viewport"></iframe>
+  <div id="status"></div>
+
+  <div id="reader">
+    <div class="rbar">
+      <b id="rtitle">阅读模式</b>
+      <span class="badge" id="rmeta"></span>
+      <button class="ghost" id="ropen">打开原页面</button>
+      <button class="ghost" id="rclose">关闭</button>
+    </div>
+    <article id="rbody"></article>
+  </div>
+</main>
+
+<script>
+(function(){
+  const view = document.getElementById('view');
+  const homeEl = document.getElementById('home');
+  const urlInput = document.getElementById('url');
+  const statusEl = document.getElementById('status');
+  const backBtn = document.getElementById('back');
+  const fwdBtn = document.getElementById('fwd');
+  const reloadBtn = document.getElementById('reload');
+  const reader = document.getElementById('reader');
+  const rbody = document.getElementById('rbody');
+  const rtitle = document.getElementById('rtitle');
+  const rmeta = document.getElementById('rmeta');
+  const readerBtn = document.getElementById('readerbtn');
+
+  const state = { history: [], idx: -1, current: '' };
+
+  function norm(u){
+    u = (u||'').trim();
+    if(!u) return '';
+    if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) u = 'https://' + u.replace(/^\/+/,'');
+    try { new URL(u); return u; } catch(e){ return ''; }
+  }
+  function looksLikeUrl(s){
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^[\w-]+(\.[\w-]+)+([:\/?#].*)?$/.test(s);
+  }
+  function showStatus(t){ statusEl.textContent = t; statusEl.style.display = t ? 'block':'none'; }
+
+  function navigate(raw, push){
+    let u = norm(raw);
+    if(!u){
+      // treat as a search
+      if(raw && raw.trim()) { window.open('https://duckduckgo.com/?q='+encodeURIComponent(raw.trim()), '_blank'); }
+      return;
+    }
+    homeEl.style.display='none'; reader.style.display='none';
+    view.src = '/p?url=' + encodeURIComponent(u);
+    urlInput.value = u;
+    state.current = u;
+    showStatus('加载中… ' + u);
+    if(push !== false){
+      state.history = state.history.slice(0, state.idx+1);
+      if(state.history[state.idx] !== u){ state.history.push(u); state.idx = state.history.length-1; }
+    }
+    updateNav();
+  }
+
+  function updateNav(){
+    backBtn.disabled = state.idx <= 0;
+    fwdBtn.disabled = state.idx >= state.history.length-1;
+  }
+
+  // Track in-iframe navigations (proxied pages report document.baseURI)
+  window.addEventListener('message', function(ev){
+    const d = ev.data;
+    if(!d || d.__lb !== 1 || !d.url) return;
+    if(d.url !== state.current){
+      state.current = d.url;
+      urlInput.value = d.url;
+      state.history = state.history.slice(0, state.idx+1);
+      if(state.history[state.idx] !== d.url){ state.history.push(d.url); state.idx = state.history.length-1; }
+      updateNav();
+    }
+    showStatus(d.url);
+  });
+
+  document.getElementById('urlform').addEventListener('submit', function(e){
+    e.preventDefault();
+    let v = urlInput.value.trim();
+    if(!v) return;
+    if(!looksLikeUrl(v)) v = 'https://duckduckgo.com/?q=' + encodeURIComponent(v);
+    navigate(v, true);
+  });
+  backBtn.onclick = function(){ if(state.idx>0){ state.idx--; navigate(state.history[state.idx], false); } };
+  fwdBtn.onclick = function(){ if(state.idx<state.history.length-1){ state.idx++; navigate(state.history[state.idx], false); } };
+  reloadBtn.onclick = function(){ if(state.current){ view.src = '/p?url=' + encodeURIComponent(state.current) + '&raw=1'; view.src = '/p?url=' + encodeURIComponent(state.current); } };
+  document.getElementById('homebtn').onclick = function(){ homeEl.style.display='flex'; reader.style.display='none'; };
+
+  // Reader mode
+  readerBtn.onclick = async function(){
+    if(!state.current){ showStatus('先打开一个页面'); return; }
+    homeEl.style.display='none'; reader.style.display='block';
+    rbody.innerHTML = '<p style="color:#8b97a6">提取正文中…</p>'; rtitle.textContent='阅读模式'; rmeta.textContent='';
+    try{
+      const r = await fetch('/api/read?url='+encodeURIComponent(state.current));
+      const d = await r.json();
+      if(d.error){ rbody.innerHTML = '<p style="color:#ff7b72">'+escapeHtml(d.error)+'</p>'; return; }
+      rtitle.textContent = d.title || d.url || '阅读模式';
+      rmeta.textContent = (d.textLength||0) + ' 字 · ' + (d.linkCount||0) + ' 链接';
+      rbody.innerHTML = mdToHtml(d.markdown || d.text || '(无正文)');
+      document.getElementById('ropen').onclick = function(){ reader.style.display='none'; };
+    }catch(e){
+      rbody.innerHTML = '<p style="color:#ff7b72">提取失败：'+escapeHtml(String(e))+'</p>';
+    }
+  };
+  document.getElementById('rclose').onclick = function(){ reader.style.display='none'; };
+
+  function escapeHtml(s){ return String(s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]); }); }
+
+  // Minimal markdown -> HTML (headings, bold, italic, links, code, lists, quotes, hr)
+  function inline(t){
+    t = escapeHtml(t);
+    t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+    t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, '<img alt="$1" src="$2" />');
+    t = t.replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return t;
+  }
+  function mdToHtml(md){
+    const lines = String(md).split('\n');
+    let html = '', inCode = false, inList = false, listTag='ul';
+    const flushList = ()=>{ if(inList){ html += '</'+listTag+'>'; inList=false; } };
+    for(let i=0;i<lines.length;i++){
+      let ln = lines[i];
+      if(/^```/.test(ln)){ if(inCode){ html += '</code></pre>'; inCode=false; } else { flushList(); html += '<pre><code>'; inCode=true; } continue; }
+      if(inCode){ html += escapeHtml(ln) + '\n'; continue; }
+      if(!ln.trim()){ flushList(); continue; }
+      let m;
+      if(m = ln.match(/^(#{1,6})\s+(.*)$/)){ flushList(); const l=m[1].length; html += '<h'+l+'>'+inline(m[2])+'</h'+l+'>'; continue; }
+      if(/^\s*[-*]\s+/.test(ln)){ if(!inList||listTag!=='ul'){ flushList(); html+='<ul>'; inList=true; listTag='ul'; } html += '<li>'+inline(ln.replace(/^\s*[-*]\s+/,''))+'</li>'; continue; }
+      if(/^\s*\d+\.\s+/.test(ln)){ if(!inList||listTag!=='ol'){ flushList(); html+='<ol>'; inList=true; listTag='ol'; } html += '<li>'+inline(ln.replace(/^\s*\d+\.\s+/,''))+'</li>'; continue; }
+      if(/^\s*>\s?/.test(ln)){ flushList(); html += '<blockquote>'+inline(ln.replace(/^\s*>\s?/,''))+'</blockquote>'; continue; }
+      if(/^\s*(---|\*\*\*)\s*$/.test(ln)){ flushList(); html += '<hr/>'; continue; }
+      flushList(); html += '<p>'+inline(ln)+'</p>';
+    }
+    if(inCode) html += '</code></pre>';
+    flushList();
+    return html;
+  }
+
+  // Quick links
+  const quick = [
+    ['Wikipedia','https://zh.wikipedia.org/'],
+    ['GitHub','https://github.com/'],
+    ['Hacker News','https://news.ycombinator.com/'],
+    ['百度','https://www.baidu.com/'],
+    ['Bing','https://www.bing.com/'],
+    ['DuckDuckGo','https://duckduckgo.com/'],
+    ['example.com','https://example.com/'],
+    ['我的 IP','https://ifconfig.me/']
+  ];
+  const ql = document.getElementById('quicklinks');
+  quick.forEach(function(item){
+    const d = document.createElement('div'); d.className='card';
+    d.innerHTML = '<b>'+item[0]+'</b><small>'+item[1].replace(/^https?:\/\//,'')+'</small>';
+    d.onclick = function(){ navigate(item[1], true); };
+    ql.appendChild(d);
+  });
+
+  urlInput.focus();
+})();
+</script>
+</body>
+</html>
