@@ -66,7 +66,6 @@
     <button class="go" type="submit">前往</button>
   </form>
   <button class="ghost" id="readerbtn" title="阅读模式（提取正文）">阅读</button>
-  <button class="ghost" id="proxybtn" title="设置代理（http:// 或 socks5://）">代理</button>
   <button class="ghost" id="homebtn" title="主页">主页</button>
 </header>
 
@@ -106,7 +105,7 @@
   const rmeta = document.getElementById('rmeta');
   const readerBtn = document.getElementById('readerbtn');
 
-  const state = { history: [], idx: -1, current: '', proxy: '' };
+  const state = { history: [], idx: -1, current: '' };
 
   function norm(u){
     u = (u||'').trim();
@@ -119,10 +118,6 @@
   }
   function showStatus(t){ statusEl.textContent = t; statusEl.style.display = t ? 'block':'none'; }
 
-  function proxyQS(){
-    // Always send proxy directive: a value to set, "off" to clear (keeps sessions honest).
-    return '&proxy=' + encodeURIComponent(state.proxy || 'off');
-  }
   function navigate(raw, push){
     let u = norm(raw);
     if(!u){
@@ -131,10 +126,10 @@
       return;
     }
     homeEl.style.display='none'; reader.style.display='none';
-    view.src = '/p?url=' + encodeURIComponent(u) + proxyQS();
+    view.src = '/p?url=' + encodeURIComponent(u);
     urlInput.value = u;
     state.current = u;
-    showStatus('加载中… ' + u + (state.proxy ? '  · 经代理 ' + state.proxy : ''));
+    showStatus('加载中… ' + u);
     if(push !== false){
       state.history = state.history.slice(0, state.idx+1);
       if(state.history[state.idx] !== u){ state.history.push(u); state.idx = state.history.length-1; }
@@ -170,19 +165,8 @@
   });
   backBtn.onclick = function(){ if(state.idx>0){ state.idx--; navigate(state.history[state.idx], false); } };
   fwdBtn.onclick = function(){ if(state.idx<state.history.length-1){ state.idx++; navigate(state.history[state.idx], false); } };
-  reloadBtn.onclick = function(){ if(state.current){ view.src = '/p?url=' + encodeURIComponent(state.current) + '&raw=1' + proxyQS(); setTimeout(function(){ view.src = '/p?url=' + encodeURIComponent(state.current) + proxyQS(); }, 0); } };
+  reloadBtn.onclick = function(){ if(state.current){ view.src = '/p?url=' + encodeURIComponent(state.current) + '&raw=1'; view.src = '/p?url=' + encodeURIComponent(state.current); } };
   document.getElementById('homebtn').onclick = function(){ homeEl.style.display='flex'; reader.style.display='none'; };
-  document.getElementById('proxybtn').onclick = function(){
-    const cur = state.proxy || '';
-    const v = window.prompt('设置出口代理（留空=直连）\n支持：\n  http://host:port  或  http://user:pass@host:port\n  socks5://host:port  或  socks5://user:pass@host:port\nSSTP/PPTP/L2TP 是系统级 VPN，应用内不支持。', cur);
-    if(v === null) return;
-    state.proxy = v.trim();
-    const btn = document.getElementById('proxybtn');
-    btn.classList.toggle('active', !!state.proxy);
-    btn.textContent = state.proxy ? '代理✓' : '代理';
-    showStatus(state.proxy ? ('代理已设：' + state.proxy) : '已切回直连');
-    if(state.current) navigate(state.current, false);
-  };
 
   // Reader mode
   readerBtn.onclick = async function(){
@@ -190,7 +174,7 @@
     homeEl.style.display='none'; reader.style.display='block';
     rbody.innerHTML = '<p style="color:#8b97a6">提取正文中…</p>'; rtitle.textContent='阅读模式'; rmeta.textContent='';
     try{
-      const r = await fetch('/api/read?url='+encodeURIComponent(state.current) + proxyQS());
+      const r = await fetch('/api/read?url='+encodeURIComponent(state.current));
       const d = await r.json();
       if(d.error){ rbody.innerHTML = '<p style="color:#ff7b72">'+escapeHtml(d.error)+'</p>'; return; }
       rtitle.textContent = d.title || d.url || '阅读模式';
