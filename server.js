@@ -15,10 +15,12 @@
 const express = require('express');
 const path = require('path');
 const cheerio = require('cheerio');
+const { fetch } = require('undici'); // undici fetch so ProxyAgent/SOCKS dispatchers apply
 
 const { createSession, getSession, cookieHeader, storeCookies } = require('./src/session');
 const { rewriteHtml, rewriteCssUrls } = require('./src/rewrite');
 const { extract } = require('./src/extract');
+const { getDispatcher } = require('./src/proxy');
 
 const app = express();
 app.disable('x-powered-by');
@@ -61,6 +63,39 @@ function publicOrigin(req) {
   return `${proto}://${host}`;
 }
 
+// Resolve the proxy for a request, with per-session stickiness:
+//   explicit ?proxy=  >  x-litebrowse-proxy header  >  session.proxy (sticky)  >  PROXY_URL env
+// A ?proxy= set is remembered on the session, so the page's sub-resources (same
+// lb_sid cookie) also go through the same proxy. Use ?proxy=off to clear it.
+function resolveProxyUrl(req) {
+  const q = req.query && req.query.proxy ? String(req.query.proxy) : '';
+  const h = req.headers['x-litebrowse-proxy'] ? String(req.headers['x-litebrowse-proxy']) : '';
+  let explicit = q || h;
+
+  if (explicit && /^(off|direct|none|clear)$/i.test(explicit)) {
+    if (req.session) delete req.session.proxy;
+    return '';
+  }
+  if (explicit) {
+    if (req.session) req.session.proxy = explicit;
+    return explicit;
+  }
+  if (req.session && req.session.proxy) return req.session.proxy;
+  return process.env.PROXY_URL || '';
+}
+
+// Build a dispatcher for the request's proxy, or undefined for a direct connection.
+// Returns { dispatcher } or { error } — never throws to the caller.
+function proxyDispatcher(req) {
+  const url = resolveProxyUrl(req);
+  if (!url) return { dispatcher: undefined, proxy: '' };
+  try {
+    return { dispatcher: getDispatcher(url), proxy: url };
+  } catch (err) {
+    return { error: String(err.message || err) };
+  }
+}
+
 function sessionMiddleware(req, res, next) {
   let sid = req.headers.cookie && req.headers.cookie.match(/(?:^|;\s*)lb_sid=([^;]+)/);
   sid = sid ? sid[1] : null;
@@ -80,7 +115,7 @@ function sessionMiddleware(req, res, next) {
  * Fetch a URL with manual redirect handling + cookie jar.
  * Returns { resp, finalUrl }.
  */
-async function fetchUpstream(target, { method = 'GET', headers = {}, body, session } = {}) {
+async function fetchUpstream(target, { method = 'GET', headers = {}, body, session, dispatcher } = {}) {
   let current = target;
   let m = method;
 
@@ -106,6 +141,7 @@ async function fetchUpstream(target, { method = 'GET', headers = {}, body, sessi
         body,
         redirect: 'manual',
         signal: controller.signal,
+        ...(dispatcher ? { dispatcher } : {}),
       });
     } finally {
       clearTimeout(timer);
@@ -164,10 +200,14 @@ app.get('/api', (req, res) => {
       'GET /api/html?url=': 'Original HTML (as served).',
       'GET /api/links?url=': 'All absolute links on the page.',
       'GET /api/meta?url=': 'Title, description, og/*, canonical, lang.',
-      'GET /api/search?q=': 'Web search via DuckDuckGo, returns {title,url,snippet}.',
+      'GET /api/search?q=': 'Web search via DuckDuckGo → Bing → Baidu fallback, returns {title,url,snippet}.',
       'GET /p?url=': 'Proxied/rendered page for the human UI (HTML/CSS rewritten).',
     },
-    params: { url: 'absolute URL or bare domain (https:// is assumed)' },
+    params: {
+      url: 'absolute URL or bare domain (https:// is assumed)',
+      proxy:
+        'optional proxy for this request: http(s)://[user:pass@]host:port or socks5://[user:pass@]host:port. Defaults to PROXY_URL env. SSTP/PPTP/L2TP are not supported (OS-level VPN).',
+    },
     limits: { maxBytes: MAX_BYTES, timeoutMs: TIMEOUT_MS },
   });
 });
@@ -175,10 +215,13 @@ app.get('/api', (req, res) => {
 async function apiExtract(req, res, mapper) {
   const url = normalizeUrl(req.query.url);
   if (!url) return res.status(400).json({ error: 'invalid or missing url' });
+  const pd = proxyDispatcher(req);
+  if (pd.error) return res.status(400).json({ error: pd.error });
   try {
     const { resp, finalUrl } = await fetchUpstream(url, {
       method: 'GET',
       session: req.session,
+      dispatcher: pd.dispatcher,
     });
     const buf = await readLimited(resp);
     const html = buf.toString('utf8');
@@ -218,8 +261,10 @@ app.get('/api/links', (req, res) =>
 app.get('/api/html', async (req, res) => {
   const url = normalizeUrl(req.query.url);
   if (!url) return res.status(400).json({ error: 'invalid or missing url' });
+  const pd = proxyDispatcher(req);
+  if (pd.error) return res.status(400).json({ error: pd.error });
   try {
-    const { resp, finalUrl } = await fetchUpstream(url, { session: req.session });
+    const { resp, finalUrl } = await fetchUpstream(url, { session: req.session, dispatcher: pd.dispatcher });
     const buf = await readLimited(resp);
     res.type('text/plain; charset=utf-8').send(buf.toString('utf8'));
   } catch (err) {
@@ -269,6 +314,8 @@ function parseBaidu(html) {
 app.get('/api/search', async (req, res) => {
   const q = (req.query.q || '').toString().trim();
   if (!q) return res.status(400).json({ error: 'missing q' });
+  const pd = proxyDispatcher(req);
+  if (pd.error) return res.status(400).json({ error: pd.error });
   const providers = [
     { name: 'duckduckgo', url: 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), parse: parseDdg },
     { name: 'bing', url: 'https://www.bing.com/search?q=' + encodeURIComponent(q) + '&setlang=zh-CN', parse: parseBing },
@@ -277,7 +324,7 @@ app.get('/api/search', async (req, res) => {
   const errors = [];
   for (const p of providers) {
     try {
-      const { resp } = await fetchUpstream(p.url, { session: req.session });
+      const { resp } = await fetchUpstream(p.url, { session: req.session, dispatcher: pd.dispatcher });
       const html = (await readLimited(resp)).toString('utf8');
       const results = p.parse(html).filter((r) => r.title && r.url).slice(0, 20);
       if (results.length) {
@@ -301,6 +348,12 @@ async function handleProxy(req, res) {
     );
   }
   const origin = publicOrigin(req);
+  const pd = proxyDispatcher(req);
+  if (pd.error) {
+    return res.status(400).type('text/html; charset=utf-8').send(
+      '<h1>400 Bad Proxy</h1><pre>' + String(pd.error).replace(/</g, '&lt;') + '</pre>'
+    );
+  }
 
   const method = (req.method === 'POST' || req.method === 'PUT') ? req.method : 'GET';
   const headers = {};
@@ -313,6 +366,7 @@ async function handleProxy(req, res) {
       headers,
       body,
       session: req.session,
+      dispatcher: pd.dispatcher,
     });
     const contentType = resp.headers.get('content-type') || 'application/octet-stream';
 

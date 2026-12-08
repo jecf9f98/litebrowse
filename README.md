@@ -99,6 +99,25 @@ docker run -p 3000:3000 litebrowse
 |---|---|---|
 | `PORT` | `3000` | 监听端口 |
 | `PUBLIC_ORIGIN` | 由请求推导 | 反向代理后的对外地址（如 `https://browse.example.com`），用于生成代理链接 |
+| `PROXY_URL` | 空（直连） | 全局出口代理，如 `socks5://user:pass@host:port` 或 `http://host:port`；也可用 `?proxy=` 按请求覆盖 |
+
+---
+
+## 🌐 使用代理（HTTP / SOCKS5）
+
+浏览器支持把「抓取上游」这一步走的**出口代理**切成 HTTP(S) 或 SOCKS5。有三种设置方式，优先级从高到低：
+
+1. **单次请求**（AI 最方便）：在任意接口后加 `?proxy=`：
+   ```bash
+   curl "https://<你的域名>/api/read?url=https://github.com/&proxy=http://user:pass@host:port"
+   curl "https://<你的域名>/api/read?url=https://github.com/&proxy=socks5://user:pass@host:port"
+   ```
+2. **整页浏览（会记住）**：`/p?url=...&proxy=...` 设置后，该会话（`lb_sid` cookie）后续的图片/CSS/子资源都会走同一代理；用 `?proxy=off` 清除，回到直连。前端界面右上角「代理」按钮就是干这个的。
+3. **全局默认**：设环境变量 `PROXY_URL`，所有请求默认走它。
+
+支持的 scheme：`http://`、`https://`、`socks5://`、`socks4://`（都支持 `user:pass@`）。
+
+> **不支持 `sstp://`、`pptp://`、`l2tp://`、`wireguard://`。** 这些是操作系统级 VPN 隧道（如 SSTP = PPP over HTTPS），不是 HTTP/SOCKS 代理，应用进程无法自己拨号；在 0.5 vCPU / 1 GB 的免费容器里也没有 root、`/dev/ppp`、`NET_ADMIN` 去建隧道。要用它们必须在容器/宿主机层面跑 `sstpc` 等，再把流量当系统代理。传这些 scheme 会返回明确报错。
 
 ---
 
@@ -117,6 +136,7 @@ server.js          # Express 入口：路由、代理、会话、搜索
 src/rewrite.js     # HTML/CSS 链接改写 + base + 桥接脚本注入
 src/extract.js     # 正文抽取 → Markdown / 文本 / 元数据 / 链接
 src/session.js     # 内存 Cookie 罐（按会话，登录态转发）
+src/proxy.js       # 出口代理：HTTP(S) / SOCKS5 dispatcher（undici + socks）
 public/index.html  # 人类浏览器 UI（地址栏 / 前进后退 / 阅读模式）
 Dockerfile         # Cloady / 任意容器平台构建
 ```
